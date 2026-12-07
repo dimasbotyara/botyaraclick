@@ -28,7 +28,7 @@ if (-not (Test-Path ".venv") -and -not (Test-Path "venv")) {
 # Активация venv
 if (Test-Path ".venv\Scripts\Activate.ps1") {
     & .\.venv\Scripts\Activate.ps1
-} elif (Test-Path "venv\Scripts\Activate.ps1") {
+} elseif (Test-Path "venv\Scripts\Activate.ps1") {
     & .\venv\Scripts\Activate.ps1
 }
 
