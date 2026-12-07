@@ -67,7 +67,10 @@ class Game:
     def __init__(self):
         # === Pygame ===
         pygame.init()
-        pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+        try:
+            pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+        except pygame.error as e:
+            print(f"[Game] Could not initialize audio mixer: {e}")
 
         # === Окно ===
         self.fullscreen = FULLSCREEN_DEFAULT
@@ -75,8 +78,12 @@ class Game:
 
         if self.fullscreen:
             info = pygame.display.Info()
-            self.screen_width = info.current_w
-            self.screen_height = info.current_h
+            if info.current_w > 0 and info.current_h > 0:
+                self.screen_width = info.current_w
+                self.screen_height = info.current_h
+            else:
+                self.screen_width = DEFAULT_WIDTH
+                self.screen_height = DEFAULT_HEIGHT
             self._display_flags = pygame.FULLSCREEN | pygame.HWSURFACE | pygame.DOUBLEBUF
         else:
             self.screen_width = DEFAULT_WIDTH
@@ -623,5 +630,8 @@ class Game:
 
         self.save_manager.save_global()
         self.sound_manager.stop_music(fadeout_ms=500)
-        pygame.mixer.quit()
+        try:
+            pygame.mixer.quit()
+        except pygame.error:
+            pass
         pygame.quit()

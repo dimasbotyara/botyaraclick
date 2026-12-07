@@ -45,9 +45,9 @@ class LanguageSelectScreen:
             self._subtitle_font = get_font(28)
             self._button_font = get_font(32)
         except pygame.error:
-            self._title_font = pygame.font.SysFont("arial", 48)
-            self._subtitle_font = pygame.font.SysFont("arial", 24)
-            self._button_font = pygame.font.SysFont("arial", 28)
+            self._title_font = pygame.font.Font(None, 48)
+            self._subtitle_font = pygame.font.Font(None, 24)
+            self._button_font = pygame.font.Font(None, 28)
 
     def _init_buttons(self):
         """Создаёт кнопки для каждого доступного языка."""

@@ -56,7 +56,37 @@ python main.py
 
 **One-click launchers** are also included: `run.sh`, `run.bat`, `run.ps1`.
 
-**Everything is bundled** — fonts, sounds, music all ship with the project. No extra downloads.
+**Prebuilt binaries** for Windows, Linux, and macOS are published automatically on the [GitHub Releases](https://github.com/dimasbotyara/botyaraclick/releases) page whenever a `v*` git tag is pushed.
+
+**Bundled assets** — all theme fonts, licenses, and Noto Emoji ship with the repository and release builds. Sounds and music are optional (see `SOUNDS_GUIDE.md`); drop files into `assets/sounds/` and `assets/music/` and they will be picked up and bundled automatically.
+
+### 💾 Config & Save Files Location
+
+Settings (`global.json`) and save slots (`saves/slot_1.json` .. `slot_5.json`) are stored in the standard OS config directory — **not** inside the project folder:
+
+| OS | Default Path |
+|----|--------------|
+| **Windows** | `%APPDATA%\botyaraclick` |
+| **macOS** | `~/Library/Application Support/botyaraclick` |
+| **Linux** | `$XDG_CONFIG_HOME/botyaraclick` (default `~/.config/botyaraclick`) |
+
+You can override this path via the `BOTYARACLICK_CONFIG_DIR` environment variable. Existing legacy saves in `./saves/` are migrated automatically (by copying, without deleting originals) on first launch.
+
+### 📦 Building & Automated Releases
+
+Build locally with PyInstaller:
+
+```bash
+pip install -r requirements-build.txt
+pyinstaller --clean --noconfirm botyaraclick.spec
+```
+
+Create a new cross-platform GitHub Release via CI (`.github/workflows/release.yml`):
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
 
 ---
 
@@ -178,15 +208,18 @@ botyaraclick/
 │   ├── lang_ru.py              # Russian
 │   └── lang_template.py        # Copy me to add a language
 │
-├── assets/                     # Bundled fonts, sounds, music
-│   ├── fonts/                  # TTF fonts (OFL)
-│   ├── sounds/                 # WAV SFX (CC0 / CC BY)
-│   └── music/                  # OGG music (CC0 / CC BY)
+├── assets/                     # Bundled fonts + optional sounds/music
+│   ├── fonts/                  # TTF fonts + OFL licenses
+│   ├── sounds/                 # Optional WAV SFX (see SOUNDS_GUIDE.md)
+│   └── music/                  # Optional OGG music (see SOUNDS_GUIDE.md)
 │
 ├── tests/                      # Headless smoke tests (unittest)
 │   └── test_smoke.py
 │
-├── saves/                      # Auto-created, gitignored
+├── .github/workflows/          # CI tests & tag-based release builds
+├── botyaraclick.spec           # PyInstaller packaging spec
+├── requirements.txt            # Runtime dependencies
+├── requirements-build.txt      # Build dependencies (PyInstaller)
 ├── FONTS_GUIDE.md              # How to add custom fonts
 ├── SOUNDS_GUIDE.md             # How to add custom sounds
 └── LICENSE
@@ -271,7 +304,7 @@ Edit `data/themes.py` — palette, font name, and background effect ID. Fonts sh
 - `pip install -r requirements.txt` inside the venv.
 
 **Saves not persisting**
-- Make sure `saves/` is writable. Some sandboxed environments block writes to the project folder — move the project outside of a restricted path.
+- Config and save files are written to the OS config directory (`%APPDATA%\botyaraclick` on Windows, `~/Library/Application Support/botyaraclick` on macOS, `~/.config/botyaraclick` on Linux). Make sure that directory is writable, or point `BOTYARACLICK_CONFIG_DIR` to another folder.
 
 **Fonts look wrong on a theme**
 - The game bundles its own fonts. If a `.ttf` is missing, the theme falls back to the default — re-clone to restore.

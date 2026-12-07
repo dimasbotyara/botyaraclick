@@ -19,7 +19,7 @@ import os
 import re
 import sys
 
-from config import BASE_DIR
+from config import LOCALES_DIR
 
 
 # Файлы, которые не являются настоящими языками
@@ -34,7 +34,8 @@ _MAX_REF_DEPTH = 4
 class LocaleManager:
     """Менеджер локализации с автообнаружением языков и безопасным фолбэком."""
 
-    def __init__(self):
+    def __init__(self, locales_dir=None):
+        self.locales_dir = locales_dir or LOCALES_DIR
         self.current_locale = "ru"
         self.available_locales = {}      # code -> filename
         self.strings = {}                # текущие строки
@@ -59,12 +60,11 @@ class LocaleManager:
 
     def _discover_locales(self):
         """Автоматически находит все файлы локализации."""
-        locales_dir = os.path.join(BASE_DIR, "locales")
-        if not os.path.exists(locales_dir):
-            os.makedirs(locales_dir, exist_ok=True)
+        self.available_locales.clear()
+        if not os.path.isdir(self.locales_dir):
             return
 
-        for filename in sorted(os.listdir(locales_dir)):
+        for filename in sorted(os.listdir(self.locales_dir)):
             if not (filename.startswith("lang_") and filename.endswith(".py")):
                 continue
             lang_code = filename[5:-3]
@@ -93,7 +93,7 @@ class LocaleManager:
             self._module_cache[lang_code] = None
             return None
 
-        path = os.path.join(BASE_DIR, "locales", filename)
+        path = os.path.join(self.locales_dir, filename)
         module_name = f"botyaraclick_locale_{lang_code}"
 
         try:

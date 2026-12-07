@@ -409,7 +409,7 @@ THEME_FONTS = {
     },
     "Sniglet": {
         "regular": "Sniglet-Regular.ttf",
-        "bold": "Sniglet-Regular.ttf",  # нет bold, используем regular
+        "bold": "Sniglet-Bold.ttf",
     },
     "FiraCode": {
         "regular": "FiraCode-Regular.ttf",

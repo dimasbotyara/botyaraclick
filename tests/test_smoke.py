@@ -6,13 +6,23 @@ botyaraclick - tests/test_smoke.py
     python -m unittest discover -s tests -v
 """
 
+import ast
+import json
 import os
+import re
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 # Headless-режим — тесты работают без окна и звука
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+# Изолируем папку конфигов/сохранений, чтобы тесты не трогали корень проекта
+# и реальные пользовательские конфиги ОС.
+_TEMP_CONFIG_DIR = tempfile.TemporaryDirectory(prefix="botyaraclick-test-")
+os.environ["BOTYARACLICK_CONFIG_DIR"] = _TEMP_CONFIG_DIR.name
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -30,6 +40,7 @@ def setUpModule():
 
 def tearDownModule():
     pygame.quit()
+    _TEMP_CONFIG_DIR.cleanup()
 
 
 # =====================================================================
@@ -480,6 +491,210 @@ class SubScreenScrollTests(unittest.TestCase):
         self._frame(menu)
         self.assertLessEqual(menu._sub_scroll, menu._sub_max_scroll)
         self.assertGreaterEqual(menu._sub_scroll, 0)
+
+
+# =====================================================================
+# 8. ПУТИ К РЕСУРСАМ, КОНФИГИ ОС И ПРОВЕРКА СБОРКИ
+# =====================================================================
+
+class PathsAndPackagingTests(unittest.TestCase):
+    def test_config_dir_linux_default_and_xdg(self):
+        from config import get_config_dir
+
+        home = os.path.abspath(os.path.join(os.sep, "fake-home"))
+        default_dir = get_config_dir(platform_name="linux", env={}, home_dir=home)
+        self.assertEqual(default_dir, os.path.join(home, ".config", "botyaraclick"))
+
+        xdg_abs = os.path.abspath(os.path.join(os.sep, "custom-xdg"))
+        xdg_dir = get_config_dir(
+            platform_name="linux",
+            env={"XDG_CONFIG_HOME": xdg_abs},
+            home_dir=home,
+        )
+        self.assertEqual(xdg_dir, os.path.join(xdg_abs, "botyaraclick"))
+
+        # Относительный XDG_CONFIG_HOME должен игнорироваться по спецификации XDG
+        rel_dir = get_config_dir(
+            platform_name="linux",
+            env={"XDG_CONFIG_HOME": "relative/config"},
+            home_dir=home,
+        )
+        self.assertEqual(rel_dir, os.path.join(home, ".config", "botyaraclick"))
+
+    def test_config_dir_windows_and_macos(self):
+        from config import get_config_dir
+
+        home = os.path.abspath(os.path.join(os.sep, "fake-home"))
+        appdata = os.path.join(home, "RoamingAppData")
+        win_dir = get_config_dir(
+            platform_name="win32",
+            env={"APPDATA": appdata},
+            home_dir=home,
+        )
+        self.assertEqual(win_dir, os.path.join(appdata, "botyaraclick"))
+
+        win_fallback = get_config_dir(platform_name="win32", env={}, home_dir=home)
+        self.assertEqual(
+            win_fallback,
+            os.path.join(home, "AppData", "Roaming", "botyaraclick"),
+        )
+
+        mac_dir = get_config_dir(platform_name="darwin", env={}, home_dir=home)
+        self.assertEqual(
+            mac_dir,
+            os.path.join(home, "Library", "Application Support", "botyaraclick"),
+        )
+
+    def test_config_dir_env_override(self):
+        from config import CONFIG_DIR_ENV, get_config_dir
+
+        with tempfile.TemporaryDirectory() as tmp:
+            resolved = get_config_dir(platform_name="linux", env={CONFIG_DIR_ENV: tmp})
+            self.assertEqual(resolved, os.path.abspath(tmp))
+
+    def test_resource_base_dir_source_and_frozen(self):
+        from config import get_resource_base_dir, resource_path
+
+        self.assertEqual(os.path.abspath(get_resource_base_dir()), os.path.abspath(ROOT))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_meipass = os.path.join(tmp, "meipass")
+            fake_exe = os.path.join(tmp, "bin", "botyaraclick")
+
+            with mock.patch.object(sys, "frozen", True, create=True), \
+                 mock.patch.object(sys, "_MEIPASS", fake_meipass, create=True), \
+                 mock.patch.object(sys, "executable", fake_exe):
+                self.assertEqual(get_resource_base_dir(), os.path.abspath(fake_meipass))
+                self.assertEqual(
+                    resource_path("assets", "fonts"),
+                    os.path.join(os.path.abspath(fake_meipass), "assets", "fonts"),
+                )
+
+            with mock.patch.object(sys, "frozen", True, create=True), \
+                 mock.patch.object(sys, "_MEIPASS", None, create=True), \
+                 mock.patch.object(sys, "executable", fake_exe):
+                self.assertEqual(
+                    get_resource_base_dir(),
+                    os.path.dirname(os.path.abspath(fake_exe)),
+                )
+
+    def test_saves_go_to_config_dir_not_project_root(self):
+        from core.save_manager import SaveManager
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sm = SaveManager(config_dir=tmp)
+            sm.set_language("ru")
+            sm.new_game(1)
+
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "global.json")))
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "saves", "slot_1.json")))
+            self.assertFalse(
+                os.path.exists(os.path.join(ROOT, "saves")),
+                "saves/ не должна создаваться в корне проекта",
+            )
+
+    def test_legacy_saves_migrated_without_overwriting(self):
+        from core.save_manager import SaveManager
+
+        with tempfile.TemporaryDirectory() as tmp:
+            legacy = os.path.join(tmp, "legacy_saves")
+            target_cfg = os.path.join(tmp, "os_config")
+            target_saves = os.path.join(target_cfg, "saves")
+            os.makedirs(legacy)
+            os.makedirs(target_saves)
+
+            with open(os.path.join(legacy, "global.json"), "w", encoding="utf-8") as fh:
+                json.dump({"language": "en", "first_launch": False}, fh)
+            with open(os.path.join(legacy, "slot_1.json"), "w", encoding="utf-8") as fh:
+                json.dump({"money": 4242.0}, fh)
+            with open(os.path.join(legacy, "slot_2.json"), "w", encoding="utf-8") as fh:
+                json.dump({"money": 100.0}, fh)
+            with open(os.path.join(target_saves, "slot_2.json"), "w", encoding="utf-8") as fh:
+                json.dump({"money": 9999.0}, fh)
+
+            sm = SaveManager(
+                config_dir=target_cfg,
+                migrate_legacy=True,
+                legacy_saves_dir=legacy,
+            )
+            self.assertEqual(sm.get_language(), "en")
+            self.assertFalse(sm.is_first_launch())
+            self.assertEqual(sm.load_game(1)["money"], 4242.0)
+            # Существующий слот в новой папке не перезаписывается
+            self.assertEqual(sm.load_game(2)["money"], 9999.0)
+            # Исходный файл остаётся на месте (безопасное копирование)
+            self.assertTrue(os.path.isfile(os.path.join(legacy, "slot_1.json")))
+
+    def test_no_hardcoded_user_absolute_paths(self):
+        bad_pattern = re.compile(
+            r"(/home/[A-Za-z0-9._-]+|/Users/[A-Za-z0-9._-]+|[A-Za-z]:\\Users\\)"
+        )
+        ignored_dirs = {".git", ".venv", "venv", "env", "__pycache__", "build", "dist"}
+        hits = []
+        for dirpath, dirnames, filenames in os.walk(ROOT):
+            dirnames[:] = [d for d in dirnames if d not in ignored_dirs]
+            for name in filenames:
+                if not name.endswith(".py"):
+                    continue
+                path = os.path.join(dirpath, name)
+                with open(path, "r", encoding="utf-8") as fh:
+                    for lineno, line in enumerate(fh, 1):
+                        if bad_pattern.search(line):
+                            hits.append(f"{os.path.relpath(path, ROOT)}:{lineno}")
+        self.assertEqual(hits, [], f"найдены абсолютные пути: {hits}")
+
+    def test_all_third_party_imports_in_requirements(self):
+        req_path = os.path.join(ROOT, "requirements.txt")
+        self.assertTrue(os.path.isfile(req_path), "нет requirements.txt")
+
+        declared = set()
+        with open(req_path, "r", encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.split("#", 1)[0].strip()
+                if not line or line.startswith("-"):
+                    continue
+                pkg = re.split(r"[<>=!~;\[\s]", line, maxsplit=1)[0].strip().lower()
+                if pkg:
+                    declared.add(pkg.replace("-", "_"))
+
+        local_names = {
+            os.path.splitext(f)[0]
+            for f in os.listdir(ROOT)
+            if f.endswith(".py")
+        } | {
+            d
+            for d in os.listdir(ROOT)
+            if os.path.isdir(os.path.join(ROOT, d)) and not d.startswith(".")
+        }
+        stdlib = set(getattr(sys, "stdlib_module_names", ()))
+        ignored_dirs = {".git", ".venv", "venv", "env", "__pycache__", "build", "dist"}
+
+        missing = set()
+        for dirpath, dirnames, filenames in os.walk(ROOT):
+            dirnames[:] = [d for d in dirnames if d not in ignored_dirs]
+            for name in filenames:
+                if not name.endswith(".py"):
+                    continue
+                path = os.path.join(dirpath, name)
+                with open(path, "r", encoding="utf-8") as fh:
+                    tree = ast.parse(fh.read(), filename=path)
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        mods = [alias.name.split(".")[0] for alias in node.names]
+                    elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                        mods = [node.module.split(".")[0]]
+                    else:
+                        continue
+                    for mod in mods:
+                        if mod in stdlib or mod in local_names:
+                            continue
+                        if mod.lower().replace("-", "_") not in declared:
+                            missing.add(mod)
+
+        self.assertEqual(
+            sorted(missing), [],
+            f"зависимости не указаны в requirements.txt: {sorted(missing)}",
+        )
 
 
 if __name__ == "__main__":

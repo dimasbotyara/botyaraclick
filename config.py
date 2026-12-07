@@ -1,28 +1,98 @@
 """
 botyaraclick - config.py
-Глобальные константы и настройки игры.
+Глобальные константы, пути к ресурсам и папка конфигов ОС.
 """
 
 import os
 import sys
 
-# === ПУТИ ===
-# Все пути относительно директории скриптов
-if getattr(sys, 'frozen', False):
-    BASE_DIR = os.path.dirname(sys.executable)
-else:
-    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# === ПРИЛОЖЕНИЕ ===
+APP_NAME = "botyaraclick"
+APP_VERSION = "1.0.0"
+CONFIG_DIR_ENV = "BOTYARACLICK_CONFIG_DIR"
 
-ASSETS_DIR = os.path.join(BASE_DIR, "assets")
+
+# === ПУТИ ===
+def get_resource_base_dir() -> str:
+    """
+    Возвращает корневую директорию встроенных ресурсов (только для чтения).
+
+    Корректно работает при запуске из исходников и из собранных бинарников
+    PyInstaller (--onedir / --onefile через sys._MEIPASS).
+    """
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return os.path.abspath(meipass)
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_app_dir() -> str:
+    """Возвращает директорию скрипта или исполняемого файла."""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def resource_path(*parts: str) -> str:
+    """Возвращает путь к встроенному ресурсу относительно RESOURCE_DIR."""
+    return os.path.join(get_resource_base_dir(), *parts)
+
+
+def get_config_dir(
+    app_name: str = APP_NAME,
+    platform_name: str = None,
+    env: dict = None,
+    home_dir: str = None,
+) -> str:
+    """
+    Возвращает стандартную папку конфигов и сохранений ОС:
+    - Windows: %APPDATA%\\botyaraclick
+    - macOS:   ~/Library/Application Support/botyaraclick
+    - Linux:   $XDG_CONFIG_HOME/botyaraclick (или ~/.config/botyaraclick)
+
+    Можно переопределить переменной окружения BOTYARACLICK_CONFIG_DIR.
+    """
+    environ = os.environ if env is None else env
+    plat = sys.platform if platform_name is None else platform_name
+    home = os.path.expanduser("~") if home_dir is None else home_dir
+
+    override = environ.get(CONFIG_DIR_ENV, "").strip()
+    if override:
+        return os.path.abspath(os.path.expanduser(override))
+
+    if plat == "win32" or plat.startswith("win"):
+        base = environ.get("APPDATA", "").strip()
+        if not base:
+            base = os.path.join(home, "AppData", "Roaming")
+        return os.path.join(base, app_name)
+
+    if plat == "darwin":
+        return os.path.join(home, "Library", "Application Support", app_name)
+
+    # POSIX / Linux (XDG Base Directory Specification)
+    xdg = environ.get("XDG_CONFIG_HOME", "").strip()
+    if xdg and os.path.isabs(xdg):
+        return os.path.join(xdg, app_name)
+    return os.path.join(home, ".config", app_name)
+
+
+# Встроенные ресурсы (read-only: директории не создаются при импорте)
+RESOURCE_DIR = get_resource_base_dir()
+BASE_DIR = RESOURCE_DIR  # обратная совместимость
+APP_DIR = get_app_dir()
+
+ASSETS_DIR = os.path.join(RESOURCE_DIR, "assets")
 FONTS_DIR = os.path.join(ASSETS_DIR, "fonts")
 SOUNDS_DIR = os.path.join(ASSETS_DIR, "sounds")
 MUSIC_DIR = os.path.join(ASSETS_DIR, "music")
-SAVES_DIR = os.path.join(BASE_DIR, "saves")
-LOCALES_DIR = os.path.join(BASE_DIR, "locales")
+LOCALES_DIR = os.path.join(RESOURCE_DIR, "locales")
 
-# Создаём директории если не существуют
-for d in [ASSETS_DIR, FONTS_DIR, SOUNDS_DIR, MUSIC_DIR, SAVES_DIR, LOCALES_DIR]:
-    os.makedirs(d, exist_ok=True)
+# Пользовательские конфиги и сохранения (в папке конфигов ОС)
+CONFIG_DIR = get_config_dir()
+SAVES_DIR = os.path.join(CONFIG_DIR, "saves")
+LEGACY_SAVES_DIR = os.path.join(APP_DIR, "saves")
 
 # === ОКНО ===
 GAME_TITLE = "botyaraclick"

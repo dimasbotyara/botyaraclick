@@ -2,25 +2,76 @@
 botyaraclick - core/save_manager.py
 Система сохранения и загрузки.
 
-- 5 слотов сохранения (slot_1.json .. slot_5.json)
-- 1 глобальный файл (global.json) — купленные темы, настройки, язык
+Все конфиги и сохранения хранятся в папке конфигов ОС:
+- <CONFIG_DIR>/global.json          — настройки, язык, купленные темы
+- <CONFIG_DIR>/saves/slot_1..5.json — 5 слотов сохранения
 - Автосохранение каждые 30 секунд
 - Сохранение при выходе по умолчанию
+- Автоматический перенос (копированием) старых сохранений из ./saves/
 """
 
+import copy
 import json
 import os
+import shutil
 import time
-import copy
 
-from config import SAVES_DIR, MAX_SAVE_SLOTS, GLOBAL_SAVE_FILE
+from config import (
+    APP_VERSION,
+    CONFIG_DIR_ENV,
+    GLOBAL_SAVE_FILE,
+    LEGACY_SAVES_DIR,
+    MAX_SAVE_SLOTS,
+    get_config_dir,
+)
+
+
+def _write_json_atomic(path, data):
+    """Атомарно записывает JSON-файл через временный файл."""
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp_path, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 class SaveManager:
     """Менеджер сохранений."""
 
-    def __init__(self):
-        os.makedirs(SAVES_DIR, exist_ok=True)
+    def __init__(self, config_dir=None, saves_dir=None,
+                 migrate_legacy=None, legacy_saves_dir=None):
+        if config_dir is None:
+            self.config_dir = get_config_dir()
+        else:
+            self.config_dir = os.path.abspath(os.path.expanduser(config_dir))
+
+        if saves_dir is None:
+            self.saves_dir = os.path.join(self.config_dir, "saves")
+        else:
+            self.saves_dir = os.path.abspath(os.path.expanduser(saves_dir))
+
+        os.makedirs(self.config_dir, exist_ok=True)
+        os.makedirs(self.saves_dir, exist_ok=True)
+
+        if migrate_legacy is None:
+            # Переносим старые сохранения только для стандартной папки ОС
+            migrate_legacy = (
+                config_dir is None
+                and saves_dir is None
+                and not os.environ.get(CONFIG_DIR_ENV, "").strip()
+            )
+        if migrate_legacy:
+            self._migrate_legacy_saves(legacy_saves_dir or LEGACY_SAVES_DIR)
 
         self.current_slot = None  # номер текущего слота (1-5)
         self.global_data = self._default_global()
@@ -28,6 +79,35 @@ class SaveManager:
 
         # Загружаем глобальные данные при старте
         self.load_global()
+
+    def _migrate_legacy_saves(self, legacy_dir):
+        """
+        Однократно копирует сохранения и global.json из старой папки ./saves/
+        в папку конфигов ОС, не перезаписывая существующие файлы и не удаляя исходники.
+        """
+        if not legacy_dir or not os.path.isdir(legacy_dir):
+            return
+
+        legacy_abs = os.path.abspath(legacy_dir)
+        if legacy_abs == os.path.abspath(self.saves_dir):
+            return
+
+        candidates = [
+            (os.path.join(legacy_abs, GLOBAL_SAVE_FILE), self._global_path()),
+        ]
+        for slot_num in range(1, MAX_SAVE_SLOTS + 1):
+            filename = f"slot_{slot_num}.json"
+            candidates.append(
+                (os.path.join(legacy_abs, filename), self._slot_path(slot_num))
+            )
+
+        for src, dst in candidates:
+            if os.path.isfile(src) and not os.path.exists(dst):
+                try:
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    shutil.copy2(src, dst)
+                except OSError as e:
+                    print(f"[SaveManager] Could not migrate {src}: {e}")
 
     # ================================================================
     # ГЛОБАЛЬНЫЕ ДАННЫЕ (настройки, купленные темы)
@@ -49,8 +129,8 @@ class SaveManager:
         }
 
     def _global_path(self):
-        """Путь к глобальному файлу."""
-        return os.path.join(SAVES_DIR, GLOBAL_SAVE_FILE)
+        """Путь к глобальному файлу конфигурации."""
+        return os.path.join(self.config_dir, GLOBAL_SAVE_FILE)
 
     def load_global(self):
         """Загружает глобальные данные."""
@@ -73,8 +153,7 @@ class SaveManager:
         """Сохраняет глобальные данные."""
         path = self._global_path()
         try:
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(self.global_data, f, indent=2, ensure_ascii=False)
+            _write_json_atomic(path, self.global_data)
         except (IOError, OSError) as e:
             print(f"[SaveManager] Error saving global data: {e}")
 
@@ -127,7 +206,7 @@ class SaveManager:
 
     def _slot_path(self, slot_num):
         """Путь к файлу слота."""
-        return os.path.join(SAVES_DIR, f"slot_{slot_num}.json")
+        return os.path.join(self.saves_dir, f"slot_{slot_num}.json")
 
     def _default_save(self):
         """Дефолтные данные нового сохранения."""
@@ -175,7 +254,7 @@ class SaveManager:
             # Метаданные
             "created_at": None,
             "last_saved_at": None,
-            "version": "1.0.0",
+            "version": APP_VERSION,
         }
 
     def slot_exists(self, slot_num):
@@ -262,8 +341,7 @@ class SaveManager:
 
         path = self._slot_path(self.current_slot)
         try:
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(self.save_data, f, indent=2, ensure_ascii=False)
+            _write_json_atomic(path, self.save_data)
             return True
         except (IOError, OSError) as e:
             print(f"[SaveManager] Error saving slot {self.current_slot}: {e}")
