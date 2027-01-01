@@ -652,6 +652,7 @@ STRINGS = {
         "effect_bubbles": "пузырьки",
         "effect_embers": "искры",
         "effect_bats": "летучие мыши",
+        "effect_snowflakes": "снежинки",
     },
 
     # === ДЕРЕВО УЛУЧШЕНИЙ ===

@@ -9,13 +9,8 @@ import random
 import time
 import math
 
-from config import (
-    EVENT_MIN_INTERVAL, EVENT_MAX_INTERVAL,
-    EVENT_GOLDEN_DURATION
-)
-from data.events import (
-    EVENTS, get_available_events, get_event_weight
-)
+from config import EVENT_MIN_INTERVAL, EVENT_MAX_INTERVAL
+from data.events import get_available_events, get_event_weight
 
 
 class ActiveEvent:
@@ -187,9 +182,17 @@ class EventSystem:
             - click_power: float
             - event_luck: float (бонус от престижа)
             - golden_time_bonus: float
+
+        Возвращает список результатов ивентов, завершившихся именно за этот
+        тик (награды за challenge по таймауту, пережитые дебаффы и т.п.).
         """
         screen_w = game_state.get("screen_width", 1280)
         screen_h = game_state.get("screen_height", 720)
+
+        # Запоминаем, кто был жив до обновления, чтобы не начислить награду
+        # повторно за ивент, закрытый кликом на предыдущем кадре.
+        events_alive_before = {e: e.alive for e in self.active_events}
+        buffs_alive_before = {b: b.alive for b in self.active_buffs}
 
         # Обновляем активные ивенты
         for event in self.active_events:
@@ -198,6 +201,28 @@ class EventSystem:
         # Обновляем баффы
         for buff in self.active_buffs:
             buff.update(dt, screen_w, screen_h)
+
+        # Собираем результаты ивентов, завершившихся по таймауту/вылету
+        results = []
+        for event in self.active_events:
+            if not events_alive_before.get(event, False) or event.alive:
+                continue
+            if event.event_type == "challenge":
+                if event.result == "success":
+                    results.append({
+                        "type": "challenge_complete",
+                        "event": event,
+                        "reward": self._calculate_challenge_reward(event, game_state),
+                    })
+                elif event.result == "failed":
+                    results.append({"type": "challenge_failed", "event": event})
+            elif event.event_type == "golden" and event.result == "missed":
+                results.append({"type": "golden_missed", "event": event})
+
+        for buff in self.active_buffs:
+            if (buffs_alive_before.get(buff, False) and not buff.alive
+                    and buff.event_type == "debuff" and buff.result == "survived"):
+                results.append({"type": "debuff_survived", "event": buff})
 
         # Удаляем мёртвые
         self.active_events = [e for e in self.active_events if e.alive]
@@ -208,6 +233,8 @@ class EventSystem:
         if self._next_event_timer <= 0:
             self._spawn_event(game_state)
             self._schedule_next_event()
+
+        return results if results else None
 
     def _spawn_event(self, game_state):
         """Создаёт новый случайный ивент."""
@@ -244,9 +271,10 @@ class EventSystem:
 
     def handle_click(self, click_x, click_y, game_state):
         """
-        Обрабатывает клик — проверяет поимку золотых объектов
-        и клики для challenges.
-        Возвращает результат или None.
+        Обрабатывает клик — проверяет поимку золотых объектов.
+        Клики по challenge учитываются только в GameScreen._do_click,
+        чтобы в прогресс шли реальные клики по игре, а не по меню/магазину.
+        Возвращает список результатов или None.
         """
         results = []
 
@@ -257,17 +285,6 @@ class EventSystem:
                     reward = self._calculate_golden_reward(event, game_state)
                     results.append({
                         "type": "golden_caught",
-                        "event": event,
-                        "reward": reward,
-                    })
-
-        # Добавляем клики в challenges
-        for event in self.active_events:
-            if event.event_type == "challenge" and event.alive:
-                if event.add_challenge_click():
-                    reward = self._calculate_challenge_reward(event, game_state)
-                    results.append({
-                        "type": "challenge_complete",
                         "event": event,
                         "reward": reward,
                     })
@@ -304,10 +321,7 @@ class EventSystem:
         mult = 1.0
         for buff in self.active_buffs:
             if buff.data.get("effect") == "click_mult":
-                if buff.event_type == "buff":
-                    mult *= buff.data.get("effect_value", 1.0)
-                else:  # debuff
-                    mult *= buff.data.get("effect_value", 1.0)
+                mult *= buff.data.get("effect_value", 1.0)
         return mult
 
     def get_passive_multiplier(self):
@@ -315,10 +329,7 @@ class EventSystem:
         mult = 1.0
         for buff in self.active_buffs:
             if buff.data.get("effect") == "passive_mult":
-                if buff.event_type == "buff":
-                    mult *= buff.data.get("effect_value", 1.0)
-                else:  # debuff
-                    mult *= buff.data.get("effect_value", 1.0)
+                mult *= buff.data.get("effect_value", 1.0)
         return mult
 
     def process_choice(self, event, choice, game_state):

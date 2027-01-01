@@ -7,20 +7,16 @@ botyaraclick - screens/upgrade_tree.py
 """
 
 import pygame
-import math
 
 from ui.button import Button
 from ui import style
-from ui.panel import Panel
 from ui.scrollbar import ScrollArea
 from ui.tooltip import TooltipManager
-from ui.notification import NotificationManager
-from economy import Economy, format_money, format_number
+from economy import format_money, format_number
 from data.upgrades import (
     ALL_UPGRADES, CATEGORY_ORDER, CATEGORIES,
-    get_upgrades_by_category, get_upgrades_by_branch
+    get_upgrades_by_branch
 )
-from data.eras import ERAS
 from locales.locale_manager import t
 from ui.fonts import get_font
 
@@ -29,12 +25,14 @@ class UpgradeTreeScreen:
     """Полноэкранное дерево улучшений."""
 
     def __init__(self, screen_width, screen_height,
-                 save_manager, sound_manager, economy):
+                 save_manager, sound_manager, economy,
+                 achievement_tracker=None):
         self.sw = screen_width
         self.sh = screen_height
         self.save = save_manager
         self.sound = sound_manager
         self.economy = economy
+        self.achievement_tracker = achievement_tracker
 
         # Результат
         self.result = None  # "back"
@@ -170,7 +168,7 @@ class UpgradeTreeScreen:
         return [style.fit_text(line, font, max_width) for line in lines]
 
     def _recalc_node_size(self):
-        """Подбирает ширину карточки, чтобы все ноды влезали в ряд."""
+        """Подбирает ширину карточки и отступ, чтобы все ноды влезали в ряд."""
         cat_data = CATEGORIES.get(self._selected_category, {})
         max_nodes = 1
         for branch_id in cat_data.get("branches", []):
@@ -179,9 +177,18 @@ class UpgradeTreeScreen:
             )
             max_nodes = max(max_nodes, count)
 
-        avail = max(300, self.sw - 60)
-        width = (avail - (max_nodes - 1) * self.NODE_GAP_X) // max_nodes
-        self.NODE_W = max(104, min(200, width))
+        default_gap = 14
+        avail = max(160, self.sw - 60)
+        gap = default_gap
+        width = (avail - (max_nodes - 1) * gap) // max_nodes
+
+        # На узких экранах уменьшаем сначала отступ, затем минимальную ширину
+        if width < 104 and max_nodes > 1:
+            gap = max(4, (avail - max_nodes * 60) // (max_nodes - 1))
+            width = (avail - (max_nodes - 1) * gap) // max_nodes
+
+        self.NODE_GAP_X = gap
+        self.NODE_W = max(60, min(200, width))
 
     def _calc_content_height(self):
         """Рассчитывает высоту содержимого для текущей категории."""
@@ -189,8 +196,7 @@ class UpgradeTreeScreen:
         branches = cat_data.get("branches", [])
 
         total_h = 20
-        for branch_id in branches:
-            items = get_upgrades_by_branch(self._selected_category, branch_id)
+        for _branch_id in branches:
             # Ветка занимает: заголовок + ноды в линию
             branch_h = 35 + self.NODE_H + self.BRANCH_GAP
             total_h += branch_h
@@ -287,9 +293,13 @@ class UpgradeTreeScreen:
         if can_buy:
             success = self.economy.buy_upgrade(upgrade_id)
             if success:
-                from core.achievement_tracker import AchievementTracker
-                self.economy.recalculate()
-                name = t(f"upgrades.{upgrade_id}")
+                # Пересчёт обязан учитывать бонусы достижений, иначе покупка
+                # в дереве сбрасывает их до возврата в игровой экран.
+                ach_bonuses = (
+                    self.achievement_tracker.get_achievement_bonuses()
+                    if self.achievement_tracker else None
+                )
+                self.economy.recalculate(ach_bonuses)
                 self.sound.play("buy")
         else:
             if reason == "no_money":
@@ -444,7 +454,6 @@ class UpgradeTreeScreen:
                 tree_top = self._scroll.rect.top
                 current_y = tree_top + 20 - scroll_y
 
-                font_normal = self._fonts.get("normal")
                 font_small = self._fonts.get("small")
                 font_tiny = self._fonts.get("tiny")
                 font_button = self._fonts.get("button")

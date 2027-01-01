@@ -23,11 +23,10 @@ import random
 
 from config import (
     TOP_PANEL_HEIGHT, BOTTOM_PANEL_HEIGHT, SIDE_PANEL_WIDTH,
-    FPS, AUTOSAVE_INTERVAL, HOTKEY_PAUSE, HOTKEY_CLICK,
+    AUTOSAVE_INTERVAL, HOTKEY_PAUSE, HOTKEY_CLICK,
     HOTKEY_SAVE, HOTKEY_FULLSCREEN
 )
 from ui.button import Button
-from ui.panel import Panel
 from ui.scrollbar import ScrollArea
 from ui.tooltip import TooltipManager
 from ui.notification import NotificationManager
@@ -44,7 +43,7 @@ from data.upgrades import (
     ALL_UPGRADES, CATEGORY_ORDER, CATEGORIES,
     get_upgrades_by_branch
 )
-from data.eras import get_era_for_money, get_era_data, ERAS
+from data.eras import get_era_for_money, get_era_data
 from data.themes import get_theme
 from locales.locale_manager import t
 
@@ -497,14 +496,20 @@ class GameScreen:
         # Трекинг достижений
         self.achievement_tracker.register_click()
 
-        # Сбрасываем трекер "деньги без покупок"
-        current_no_buy = self.save.get_save_data("money_earned_without_buying", 0)
-        self.save.update_save_data("money_earned_without_buying", current_no_buy + earned)
+        # Учитываем заработанное для секретного достижения "без покупок"
+        self._add_no_buy_earnings(earned)
 
-        # Добавляем клики в challenge
+        # Добавляем клики в challenge (только реальные клики по игре)
         for ev in self.event_system.active_events:
             if ev.event_type == "challenge" and ev.alive:
                 ev.add_challenge_click()
+
+    def _add_no_buy_earnings(self, amount):
+        """Учитывает доход в трекере 'деньги без покупок'."""
+        if amount <= 0:
+            return
+        current = self.save.get_save_data("money_earned_without_buying", 0)
+        self.save.update_save_data("money_earned_without_buying", current + amount)
 
     def _handle_shop_click(self, pos):
         """Обрабатывает клик по предмету в магазине."""
@@ -581,12 +586,18 @@ class GameScreen:
         rtype = result.get("type")
         reward = result.get("reward", 0)
 
+        # Ивенты, завершившиеся по таймауту, приходят из event_system.update
+        # без координат клика — используем центр экрана для визуальных эффектов.
+        if mx is None or my is None:
+            mx, my = self.sw // 2, self.sh // 2
+
         if rtype == "golden_caught":
             money = self.save.get_save_data("money", 0)
             self.save.update_save_data("money", money + reward)
             total = self.save.get_save_data("total_earned", 0)
             self.save.update_save_data("total_earned", total + reward)
             self.save.increment_stat("golden_caught")
+            self._add_no_buy_earnings(reward)
 
             self.floating_text.add_event_text(mx, my, f"+${format_number(reward, self._num_format)}", positive=True)
             self.particles.emit_confetti(mx, my, count=20)
@@ -602,6 +613,7 @@ class GameScreen:
             total = self.save.get_save_data("total_earned", 0)
             self.save.update_save_data("total_earned", total + reward)
             self.save.increment_stat("challenges_completed")
+            self._add_no_buy_earnings(reward)
 
             self.floating_text.add_event_text(mx, my, f"+${format_number(reward, self._num_format)}", positive=True)
             self.particles.emit_confetti(mx, my, count=25)
@@ -610,6 +622,15 @@ class GameScreen:
                 t("events.challenge_success", amount=format_number(reward, self._num_format)),
                 icon="🏆", positive=True
             )
+
+        elif rtype == "challenge_failed":
+            self.save.increment_stat("challenges_failed")
+
+        elif rtype == "golden_missed":
+            self.save.increment_stat("golden_missed")
+
+        elif rtype == "debuff_survived":
+            self.save.increment_stat("debuffs_survived")
 
     # ================================================================
     # ОБНОВЛЕНИЕ
@@ -639,10 +660,12 @@ class GameScreen:
         # === Пассивный доход ===
         event_passive_mult = self.event_system.get_passive_multiplier()
         passive_earned = self.economy.do_passive_tick(dt, event_passive_mult)
+        self._add_no_buy_earnings(passive_earned)
 
         # === Автоклики ===
         event_click_mult = self.event_system.get_click_multiplier()
         auto_earned = self.economy.do_auto_click(dt, event_click_mult)
+        self._add_no_buy_earnings(auto_earned)
 
         # === Проверка эры ===
         total_earned = self.save.get_save_data("total_earned", 0)
@@ -658,12 +681,10 @@ class GameScreen:
 
         # === Ивенты ===
         game_state = self._get_game_state()
-        self.event_system.update(dt, game_state)
-
-        # Обработка новых баффов/дебаффов
-        for ev in self.event_system.active_buffs:
-            if ev.event_type == "debuff" and ev.result == "survived":
-                self.save.increment_stat("debuffs_survived")
+        event_results = self.event_system.update(dt, game_state)
+        if event_results:
+            for res in event_results:
+                self._handle_event_result(res, None, None)
 
         # Обработка мгновенных ивентов
         for ev in self.event_system.active_events:
@@ -673,6 +694,7 @@ class GameScreen:
                     if result["type"] == "money_gained":
                         money = self.save.get_save_data("money", 0)
                         self.save.update_save_data("money", money + result["amount"])
+                        self._add_no_buy_earnings(result["amount"])
                         self.notifications.add_event(
                             t(f"events.{ev.event_id}", value=format_number(result["amount"], self._num_format)),
                             icon=ev.icon, positive=True
@@ -905,7 +927,6 @@ class GameScreen:
     def _draw_top_panel(self, surface, theme, offset):
         """Рисует верхнюю информационную панель."""
         panel_color = theme.get("panel_color", (40, 40, 55))
-        text_color = theme.get("text_color", (230, 230, 240))
         money_color = theme.get("money_color", (80, 220, 120))
         accent = theme.get("accent_color", (50, 150, 255))
         dim_color = theme.get("text_dim", (150, 150, 170))
@@ -1001,7 +1022,7 @@ class GameScreen:
         total_earned = self.save.get_save_data("total_earned", 0)
 
         span = max(1, next_unlock - current_unlock)
-        progress = (total_earned - current_unlock) / span
+        progress = max(0.0, min(1.0, (total_earned - current_unlock) / span))
 
         bar_rect = pygame.Rect(
             offset[0], offset[1] + TOP_PANEL_HEIGHT - 3, self.sw, 3
@@ -1133,7 +1154,6 @@ class GameScreen:
     def _draw_challenge_indicator(self, surface, ev, theme):
         """Рисует индикатор испытания."""
         font = self._fonts.get("normal")
-        big_font = self._fonts.get("large")
 
         if not font:
             return
@@ -1169,7 +1189,6 @@ class GameScreen:
     def _draw_buff_indicators(self, surface, theme):
         """Рисует индикаторы активных баффов/дебаффов."""
         font = self._fonts.get("small")
-        tiny = self._fonts.get("tiny")
         if not font:
             return
 
@@ -1218,7 +1237,6 @@ class GameScreen:
         dim_color = theme.get("text_dim", (150, 150, 170))
         money_color = theme.get("money_color", (80, 220, 120))
         danger_color = theme.get("danger_color", (220, 60, 60))
-        accent = theme.get("accent_color", (50, 150, 255))
 
         shop_x = self.sw - SIDE_PANEL_WIDTH + offset[0]
         shop_y = TOP_PANEL_HEIGHT + offset[1]

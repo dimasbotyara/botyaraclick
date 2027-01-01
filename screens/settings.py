@@ -9,7 +9,6 @@ from ui.button import Button
 from ui import style
 from ui.button import ToggleButton
 from ui.slider import Slider
-from ui.panel import Panel
 from ui.scrollbar import ScrollArea
 from locales.locale_manager import t
 from ui.fonts import get_font

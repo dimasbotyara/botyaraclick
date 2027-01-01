@@ -10,7 +10,6 @@ botyaraclick - ui/button.py
 
 import pygame
 import math
-import time
 
 from ui import style
 

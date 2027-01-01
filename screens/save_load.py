@@ -5,10 +5,8 @@ botyaraclick - screens/save_load.py
 """
 
 import pygame
-import time
 
 from ui.button import Button
-from ui.panel import Panel
 from ui.popup import PopupManager
 from locales.locale_manager import t
 from economy import format_money, format_time
@@ -101,11 +99,13 @@ class SaveLoadScreen:
 
         slots = self.save.get_all_slots_info()
 
-        slot_w = 500
-        slot_h = 80
+        slot_w = min(500, max(160, self.screen_width - 100))
         gap = 12
+        # Вписываем все слоты и кнопку «Назад» по вертикали
+        avail_h = max(120, self.screen_height - 140)
+        slot_h = max(44, min(80, (avail_h - gap * (len(slots) - 1)) // len(slots)))
         total_h = len(slots) * (slot_h + gap) - gap
-        start_y = self.screen_height // 2 - total_h // 2 - 10
+        start_y = max(70, self.screen_height // 2 - total_h // 2 - 10)
         cx = self.screen_width // 2
 
         for i, slot_data in enumerate(slots):
@@ -117,7 +117,6 @@ class SaveLoadScreen:
             if exists and info:
                 money_str = format_money(info.get("money", 0))
                 time_str = format_time(info.get("play_time", 0))
-                era_idx = info.get("current_era", 0)
                 prestige = info.get("prestige_count", 0)
 
                 text = f"{t('menu.slot', num=slot_num)}  |  {money_str}  |  {time_str}"

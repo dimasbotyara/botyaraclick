@@ -8,7 +8,6 @@ import pygame
 import math
 
 from ui.button import Button
-from ui.panel import Panel
 from ui.fonts import get_font
 
 
