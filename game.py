@@ -18,7 +18,6 @@ botyaraclick - game.py
 """
 
 import pygame
-import sys
 
 from config import (
     GAME_TITLE, DEFAULT_WIDTH, DEFAULT_HEIGHT, FPS,
@@ -27,7 +26,7 @@ from config import (
 
 from core.save_manager import SaveManager
 from core.sound_manager import SoundManager
-from locales.locale_manager import locale, t
+from locales.locale_manager import locale
 
 from screens.language_select import LanguageSelectScreen
 from screens.main_menu import MainMenuScreen
@@ -229,7 +228,8 @@ class Game:
         # Дерево улучшений
         tree_screen = UpgradeTreeScreen(
             sw, sh, self.save_manager, self.sound_manager,
-            game_screen.economy
+            game_screen.economy,
+            achievement_tracker=game_screen.achievement_tracker
         )
         tree_screen.init_fonts(self._fonts)
         self._screens[GameState.UPGRADE_TREE] = tree_screen
@@ -549,6 +549,10 @@ class Game:
         elif self.state == GameState.PRESTIGE:
             if result == "back":
                 self.state = GameState.PLAYING
+                # Покупки престиж-улучшений должны примениться к экономике
+                game_screen = self._screens.get(GameState.PLAYING)
+                if game_screen:
+                    game_screen.economy.mark_dirty()
             elif result == "prestige_done":
                 # Пересоздаём игровые экраны после престижа
                 self._reload_fonts_for_theme()

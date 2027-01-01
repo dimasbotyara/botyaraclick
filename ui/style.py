@@ -240,7 +240,6 @@ def ellipse_glow(size, color, alpha=90, power=2.0):
     if cached is not None:
         return cached
 
-    import math
 
     low_w, low_h = 96, max(12, int(96 * h / max(1, w)))
     small = pygame.Surface((low_w, low_h), pygame.SRCALPHA)

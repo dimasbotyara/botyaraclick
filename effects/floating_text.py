@@ -10,7 +10,6 @@ botyaraclick - effects/floating_text.py
 - "-30% $/sec" — дебафф
 """
 
-import pygame
 import random
 import math
 from ui.fonts import get_font

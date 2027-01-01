@@ -4,16 +4,14 @@ botyaraclick - economy.py
 множители, стоимость улучшений, форматирование чисел.
 """
 
-import math
 
 from config import (
     STARTING_CLICK_POWER, PRICE_MULTIPLIER,
     CRIT_BASE_CHANCE, CRIT_BASE_MULTIPLIER,
     NUMBER_SUFFIXES, NUMBER_FORMAT_STANDARD,
-    NUMBER_FORMAT_SHORT, NUMBER_FORMAT_SCIENTIFIC,
-    PRESTIGE_THRESHOLD, PRESTIGE_FORMULA_DIVISOR
+    NUMBER_FORMAT_SHORT, NUMBER_FORMAT_SCIENTIFIC
 )
-from data.upgrades import ALL_UPGRADES, ALL_UPGRADES_LIST
+from data.upgrades import ALL_UPGRADES
 
 
 class Economy:

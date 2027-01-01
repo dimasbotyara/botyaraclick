@@ -482,10 +482,22 @@ class SaveManager:
 
         # Применяем стартовые бонусы от престиж-улучшений
         starting_money = 0
+        starting_era = 0
         for up_id, count in prestige_upgrades.items():
             if up_id == "prestige_starting_money":
                 starting_money += 1000 * count
+            elif up_id == "prestige_start_era2" and count > 0:
+                starting_era = 1
 
         self.save_data["money"] = starting_money
+        if starting_era > 0:
+            # Эра определяется по total_earned, поэтому выставляем и порог
+            # эры, чтобы стартовую эру не сбросило на следующем кадре.
+            from data.eras import ERAS
+            self.save_data["current_era"] = starting_era
+            self.save_data["total_earned"] = max(
+                self.save_data["total_earned"],
+                ERAS[starting_era]["unlock_money"]
+            )
 
         self.save_current()

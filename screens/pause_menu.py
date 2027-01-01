@@ -14,7 +14,7 @@ botyaraclick - screens/pause_menu.py
 import pygame
 
 from ui.button import Button
-from ui.panel import Panel, DarkOverlay
+from ui.panel import DarkOverlay
 from ui.popup import PopupManager
 from locales.locale_manager import t
 from ui import style
@@ -529,7 +529,7 @@ class PauseMenuScreen:
 
     def _draw_achievements(self, surface, theme):
         """Рисует экран достижений."""
-        from data.achievements import ACHIEVEMENTS, ACHIEVEMENT_CATEGORIES
+        from data.achievements import ACHIEVEMENTS
 
         text_color = (220, 220, 240)
         dim_color = (150, 160, 180)

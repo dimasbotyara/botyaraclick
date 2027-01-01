@@ -90,7 +90,6 @@ class PrestigeScreen:
         # Кнопка престижа
         total_earned = self.save.get_save_data("total_earned", 0)
         can_prestige = total_earned >= PRESTIGE_THRESHOLD
-        rp_earn = calculate_rp(total_earned)
 
         self._prestige_button = Button(
             self.sw // 2 - 140,
@@ -288,7 +287,6 @@ class PrestigeScreen:
 
         text_color = (220, 220, 240)
         dim_color = (120, 130, 150)
-        money_color = (80, 220, 120)
         gold_color = (255, 200, 50)
         rp_color = (220, 180, 60)
 

@@ -8,13 +8,12 @@ botyaraclick - screens/themes_shop.py
 """
 
 import pygame
-import math
 
 from ui.button import Button
 from ui import style
 from ui.scrollbar import ScrollArea
-from economy import format_money, format_number
-from data.themes import THEMES, THEME_ORDER, get_theme
+from economy import format_money
+from data.themes import THEME_ORDER, get_theme
 from locales.locale_manager import t
 from ui.fonts import get_font
 
@@ -180,12 +179,14 @@ class ThemesShopScreen:
                 # Покупаем
                 self.save.update_save_data("money", money - cost)
                 self.save.unlock_theme(theme_id)
+                self.save.save_current()
                 self.sound.play("buy")
             else:
                 self.sound.play("error")
 
         elif action == "equip":
             self.save.update_save_data("current_theme", theme_id)
+            self.save.save_current()
             self.theme_changed = True
             self.sound.play("theme_change")
 
@@ -227,7 +228,6 @@ class ThemesShopScreen:
         text_color = (220, 220, 240)
         dim_color = (120, 130, 150)
         money_color = (80, 220, 120)
-        danger_color = (220, 80, 80)
 
         if theme:
             text_color = theme.get("text_color", text_color)
@@ -267,7 +267,6 @@ class ThemesShopScreen:
 
                 font_normal = self._fonts.get("normal")
                 font_small = self._fonts.get("small")
-                font_button = self._fonts.get("button")
 
                 for i, theme_id in enumerate(THEME_ORDER):
                     card_y = cards_top + 10 + i * (card_h + gap) - scroll_y

@@ -6,10 +6,8 @@ botyaraclick - screens/main_menu.py
 import pygame
 import math
 import random
-import time
 
 from ui.button import Button
-from ui.panel import Panel
 from locales.locale_manager import t
 from ui.fonts import get_font
 from ui import style
@@ -117,7 +115,7 @@ class MainMenuScreen:
             self.init_fonts()
 
         cx = self.screen_width // 2
-        btn_w = 280
+        btn_w = min(280, max(140, self.screen_width - 40))
         btn_h = 55
         gap = 15
         start_y = self.screen_height // 2 + 20

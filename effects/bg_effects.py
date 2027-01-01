@@ -196,9 +196,12 @@ class Bat:
     """Летучая мышь."""
 
     __slots__ = ['x', 'y', 'vx', 'vy', 'wing_phase',
-                 'wing_speed', 'size', 'direction']
+                 'wing_speed', 'size', 'direction',
+                 'screen_width', 'screen_height']
 
     def __init__(self, screen_width, screen_height):
+        self.screen_width = screen_width
+        self.screen_height = screen_height
         side = random.choice(["left", "right"])
         if side == "left":
             self.x = -30
@@ -215,6 +218,8 @@ class Bat:
         self.direction = 1 if self.vx > 0 else -1
 
     def update(self, dt, screen_width, screen_height):
+        self.screen_width = screen_width
+        self.screen_height = screen_height
         self.x += self.vx * dt
         self.y += self.vy * dt + math.sin(self.wing_phase * 0.5) * 20 * dt
         self.wing_phase += self.wing_speed * dt
@@ -222,7 +227,8 @@ class Bat:
 
     @property
     def alive(self):
-        return -50 < self.x < 2000 and -50 < self.y < 1000
+        return (-50 < self.x < self.screen_width + 50
+                and -50 < self.y < self.screen_height + 50)
 
 
 class BackgroundEffect:

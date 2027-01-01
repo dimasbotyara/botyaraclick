@@ -4,7 +4,6 @@ botyaraclick - core/achievement_tracker.py
 """
 
 import time
-import math
 
 from data.achievements import ACHIEVEMENTS, ALL_ACHIEVEMENTS
 
@@ -166,7 +165,8 @@ class AchievementTracker:
             "crit_chance": 0.0,
         }
 
-        unlocked = self.save_manager.get_save_data("achievements", [])
+        # Защита от дублей в старых сохранениях
+        unlocked = set(self.save_manager.get_save_data("achievements", []))
 
         for aid in unlocked:
             ach = ALL_ACHIEVEMENTS.get(aid)
@@ -183,6 +183,10 @@ class AchievementTracker:
         if ach_mult > 0:
             for key in bonuses:
                 bonuses[key] *= 2.0
+
+        # Те же ограничения, что и в Economy.recalculate
+        bonuses["discount"] = min(bonuses["discount"], 0.90)
+        bonuses["crit_chance"] = min(bonuses["crit_chance"], 0.90)
 
         return bonuses
 
@@ -230,7 +234,7 @@ class AchievementTracker:
     def get_unlocked_count(self):
         """Количество разблокированных достижений."""
         unlocked = self.save_manager.get_save_data("achievements", [])
-        return len(unlocked)
+        return len(set(unlocked))
 
     def get_total_count(self):
         """Общее количество достижений."""

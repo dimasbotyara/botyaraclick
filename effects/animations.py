@@ -6,7 +6,6 @@ botyaraclick - effects/animations.py
 
 import pygame
 import math
-import time
 from ui.fonts import get_font
 
 
