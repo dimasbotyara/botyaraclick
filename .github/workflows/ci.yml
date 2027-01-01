@@ -19,11 +19,7 @@ jobs:
       matrix:
         # macos-latest (arm64) часто не выдаётся раннером в течение 15 мин на PR
         # из-за ограничений квоты GitHub Actions, поэтому проверяем macOS на push в main.
-        os: [ubuntu-latest, windows-latest]
-        include:
-          - os: macos-latest
-            only_on_push: true
-    if: ${{ !matrix.only_on_push || github.event_name == 'push' }}
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
 
     steps:
       - name: Checkout repository
